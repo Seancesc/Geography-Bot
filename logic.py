@@ -1,10 +1,15 @@
 import sqlite3
 import matplotlib
-
 matplotlib.use('Agg')
 import matplotlib.pyplot as plt
 import cartopy.crs as ccrs
 import cartopy.feature as cfeature
+
+import requests
+from datetime import datetime
+import pytz
+
+from config import WEATHER_API
 
 
 class DB_Map():
@@ -16,83 +21,108 @@ class DB_Map():
         with conn:
             conn.execute('''CREATE TABLE IF NOT EXISTS users_cities (
                                 user_id INTEGER,
-                                city_id TEXT,
-                                FOREIGN KEY(city_id) REFERENCES cities(id)
+                                city_id INTEGER
                             )''')
-            conn.commit()
 
-    def add_city(self, user_id, city_name):
+    # ================= BASIC =================
+    def get_coordinates(self, city):
         conn = sqlite3.connect(self.database)
         with conn:
-            cursor = conn.cursor()
-            cursor.execute("SELECT id FROM cities WHERE city=?", (city_name,))
-            city_data = cursor.fetchone()
+            cur = conn.cursor()
+            cur.execute("SELECT lat, lng FROM cities WHERE city=?", (city,))
+            return cur.fetchone()
 
-            if city_data:
-                city_id = city_data[0]
-                conn.execute('INSERT INTO users_cities VALUES (?, ?)', (user_id, city_id))
-                conn.commit()
-                return 1
-            else:
-                return 0
+    def add_city(self, user_id, city):
+        conn = sqlite3.connect(self.database)
+        with conn:
+            cur = conn.cursor()
+            cur.execute("SELECT id FROM cities WHERE city=?", (city,))
+            data = cur.fetchone()
+
+            if data:
+                conn.execute("INSERT INTO users_cities VALUES (?, ?)", (user_id, data[0]))
+                return True
+            return False
 
     def select_cities(self, user_id):
         conn = sqlite3.connect(self.database)
         with conn:
-            cursor = conn.cursor()
-            cursor.execute('''SELECT cities.city 
-                            FROM users_cities  
-                            JOIN cities ON users_cities.city_id = cities.id
-                            WHERE users_cities.user_id = ?''', (user_id,))
-            return [row[0] for row in cursor.fetchall()]
+            cur = conn.cursor()
+            cur.execute("""
+                SELECT cities.city
+                FROM users_cities
+                JOIN cities ON users_cities.city_id = cities.id
+                WHERE user_id=?
+            """, (user_id,))
+            return [row[0] for row in cur.fetchall()]
 
-    def get_coordinates(self, city_name):
+    # ================= FILTER =================
+    def get_cities_by_country(self, country):
         conn = sqlite3.connect(self.database)
         with conn:
-            cursor = conn.cursor()
-            cursor.execute('''SELECT lat, lng
-                            FROM cities  
-                            WHERE city = ?''', (city_name,))
-            return cursor.fetchone()
+            cur = conn.cursor()
+            cur.execute("SELECT city FROM cities WHERE country=?", (country,))
+            return [row[0] for row in cur.fetchall()]
 
-    # 🔥 UPGRADE DI SINI
+    def get_cities_by_population(self, min_pop, max_pop):
+        conn = sqlite3.connect(self.database)
+        with conn:
+            cur = conn.cursor()
+            cur.execute(
+                "SELECT city FROM cities WHERE population BETWEEN ? AND ?",
+                (min_pop, max_pop)
+            )
+            return [row[0] for row in cur.fetchall()]
+
+    def get_cities_by_country_population(self, country, min_pop, max_pop):
+        conn = sqlite3.connect(self.database)
+        with conn:
+            cur = conn.cursor()
+            cur.execute("""
+                SELECT city FROM cities
+                WHERE country=? AND population BETWEEN ? AND ?
+            """, (country, min_pop, max_pop))
+            return [row[0] for row in cur.fetchall()]
+
+    # ================= MAP =================
     def create_graph(self, path, cities, color="red"):
         fig = plt.figure(figsize=(10, 5))
         ax = plt.axes(projection=ccrs.PlateCarree())
 
-        # 🌊 Laut & 🌍 Darat
         ax.add_feature(cfeature.OCEAN, facecolor='lightblue')
         ax.add_feature(cfeature.LAND, facecolor='lightgreen')
-
-        # 🌍 fitur tambahan
         ax.add_feature(cfeature.COASTLINE)
         ax.add_feature(cfeature.BORDERS, linestyle=':')
-        ax.add_feature(cfeature.RIVERS)
-
         ax.set_global()
 
         for city in cities:
-            coordinates = self.get_coordinates(city)
-
-            if coordinates:
-                lat, lng = coordinates
-
-                ax.plot(lng, lat,
-                        marker='o',
-                        color=color,
-                        markersize=8,
-                        transform=ccrs.Geodetic())
-
-                ax.text(lng + 2, lat + 2, city,
-                        transform=ccrs.Geodetic())
+            coord = self.get_coordinates(city)
+            if coord:
+                lat, lng = coord
+                ax.plot(lng, lat, marker='o', color=color, transform=ccrs.Geodetic())
+                ax.text(lng + 2, lat + 2, city, transform=ccrs.Geodetic())
 
         plt.savefig(path)
         plt.close()
 
-    def draw_distance(self, city1, city2):
-        pass
+    # ================= API =================
+    def get_weather(self, city):
+        url = f"http://api.openweathermap.org/data/2.5/weather?q={city}&appid={WEATHER_API}&units=metric"
+        try:
+            res = requests.get(url).json()
+            return f"{res['main']['temp']}°C, {res['weather'][0]['description']}"
+        except:
+            return "Tidak ditemukan"
 
-
-if __name__ == "__main__":
-    m = DB_Map("database.db")
-    m.create_user_table()
+    def get_time(self, city):
+        tz_map = {
+            "Tokyo": "Asia/Tokyo",
+            "Jakarta": "Asia/Jakarta",
+            "New York": "America/New_York",
+            "London": "Europe/London"
+        }
+        try:
+            tz = pytz.timezone(tz_map.get(city, "UTC"))
+            return datetime.now(tz).strftime("%H:%M:%S")
+        except:
+            return "Tidak tersedia"

@@ -1,7 +1,8 @@
-from config import *
-from logic import *
 import discord
 from discord.ext import commands
+
+from config import TOKEN
+from logic import DB_Map
 
 manager = DB_Map("database.db")
 manager.create_user_table()
@@ -11,65 +12,86 @@ bot = commands.Bot(command_prefix="!", intents=discord.Intents.all())
 
 @bot.event
 async def on_ready():
-    print("Bot started")
+    print("Bot ready!")
 
 
 @bot.command()
-async def start(ctx: commands.Context):
-    await ctx.send(f"Halo, {ctx.author.name}. Masukkan !help_me untuk melihat perintah.")
+async def start(ctx):
+    await ctx.send("Bot aktif! ketik !help_me")
 
 
 @bot.command()
-async def help_me(ctx: commands.Context):
-    await ctx.send(
-        "╔══════════════════╗\n"
-        "   📌 **DAFTAR PERINTAH BOT**\n"
-        "╚══════════════════╝\n\n"
+async def help_me(ctx):
+    await ctx.send("""
+!show_city <city> <color>
+!remember_city <city>
+!show_my_cities
 
-        "🌍 **!show_city <city> <color>**\n"
-        "Contoh: !show_city Tokyo red\n\n"
+!country <negara>
+!population <min> <max>
+!country_pop <negara> <min> <max>
 
-        "📂 **!show_my_cities <color>**\n"
-        "Contoh: !show_my_cities blue\n\n"
-
-        "⭐ **!remember_city <city>**\n"
-        "Simpan kota favorit\n"
-    )
+!weather <city>
+!time_city <city>
+""")
 
 
-# 🔥 SHOW 1 CITY
+# ================= MAP =================
 @bot.command()
-async def show_city(ctx: commands.Context, city_name="", color="red"):
-    if not city_name:
-        await ctx.send("Format: !show_city <city> <color>")
-        return
-
-    try:
-        manager.create_graph(f'{ctx.author.id}.png', [city_name], color)
-        await ctx.send(file=discord.File(f'{ctx.author.id}.png'))
-    except:
-        await ctx.send("Kota tidak ditemukan atau warna salah.")
+async def show_city(ctx, city, color="red"):
+    manager.create_graph("map.png", [city], color)
+    await ctx.send(file=discord.File("map.png"))
 
 
-# 🔥 SHOW SEMUA KOTA
 @bot.command()
-async def show_my_cities(ctx: commands.Context, color="blue"):
+async def show_my_cities(ctx, color="blue"):
     cities = manager.select_cities(ctx.author.id)
-
     if cities:
-        manager.create_graph(f'{ctx.author.id}_cities.png', cities, color)
-        await ctx.send(file=discord.File(f'{ctx.author.id}_cities.png'))
+        manager.create_graph("map2.png", cities, color)
+        await ctx.send(file=discord.File("map2.png"))
     else:
-        await ctx.send("Belum ada kota yang kamu simpan.")
+        await ctx.send("Kosong")
 
 
 @bot.command()
-async def remember_city(ctx: commands.Context, *, city_name=""):
-    if manager.add_city(ctx.author.id, city_name):
-        await ctx.send(f'Kota {city_name} berhasil disimpan!')
+async def remember_city(ctx, *, city):
+    if manager.add_city(ctx.author.id, city):
+        await ctx.send("Disimpan!")
     else:
-        await ctx.send("Kota tidak ditemukan di database.")
+        await ctx.send("Kota tidak ada")
 
 
-if __name__ == "__main__":
-    bot.run(TOKEN)
+# ================= FILTER =================
+@bot.command()
+async def country(ctx, country):
+    cities = manager.get_cities_by_country(country)
+    manager.create_graph("country.png", cities)
+    await ctx.send(file=discord.File("country.png"))
+
+
+@bot.command()
+async def population(ctx, min: int, max: int):
+    cities = manager.get_cities_by_population(min, max)
+    manager.create_graph("pop.png", cities)
+    await ctx.send(file=discord.File("pop.png"))
+
+
+@bot.command()
+async def country_pop(ctx, country, min: int, max: int):
+    cities = manager.get_cities_by_country_population(country, min, max)
+    manager.create_graph("mix.png", cities)
+    await ctx.send(file=discord.File("mix.png"))
+
+
+# ================= API =================
+@bot.command()
+async def weather(ctx, *, city):
+    await ctx.send(manager.get_weather(city))
+
+
+@bot.command()
+async def time_city(ctx, *, city):
+    await ctx.send(manager.get_time(city))
+
+
+bot.run(TOKEN)
