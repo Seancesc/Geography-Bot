@@ -90,8 +90,8 @@ async def weather(ctx, *, city):
 
 
 @bot.command()
-async def time_city(ctx, *, city):
-    await ctx.send(manager.get_time(city))
+async def time(ctx, *, city):
+    await ctx.send(f"🕒 Waktu di {city}: {manager.get_time(city)}")
 
 
 bot.run(TOKEN)

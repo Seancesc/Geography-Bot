@@ -16,6 +16,9 @@ class DB_Map():
     def __init__(self, database):
         self.database = database
 
+        import os
+        print("DB PATH:", os.path.abspath(self.database))
+
     def create_user_table(self):
         conn = sqlite3.connect(self.database)
         with conn:
@@ -105,15 +108,32 @@ class DB_Map():
         plt.savefig(path)
         plt.close()
 
-    # ================= API =================
+    # ================= WEATHER API =================
     def get_weather(self, city):
-        url = f"http://api.openweathermap.org/data/2.5/weather?q={city}&appid={WEATHER_API}&units=metric"
+        coord = self.get_coordinates(city)
+
+        if not coord:
+            return "❌ Kota tidak ditemukan di database"
+
+        lat, lon = coord
+
+        url = f"https://api.openweathermap.org/data/2.5/weather?lat={lat}&lon={lon}&appid={WEATHER_API}&units=metric&lang=id"
+
         try:
             res = requests.get(url).json()
-            return f"{res['main']['temp']}°C, {res['weather'][0]['description']}"
-        except:
-            return "Tidak ditemukan"
 
+            if res.get("cod") != 200:
+                return f"❌ Error: {res.get('message')}"
+
+            temp = res["main"]["temp"]
+            desc = res["weather"][0]["description"]
+
+            return f"🌍 {city}\n🌡️ Suhu: {temp}°C\n☁️ Cuaca: {desc}"
+
+        except:
+            return "❌ Gagal ambil data cuaca"
+
+    # ================= TIME =================
     def get_time(self, city):
         tz_map = {
             "Tokyo": "Asia/Tokyo",
